@@ -7,8 +7,17 @@ fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let executable_path = out_dir.join("tunnel.exe");
 
+    let go_arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "x86_64" => "amd64",
+        "x86" => "386",
+        "aarch64" => "arm64",
+        other => panic!("unsupported target architecture for tunnel.exe: {other}"),
+    };
+
     let status = Command::new("go")
         .current_dir("vendor/mtunnel")
+        .env("GOOS", "windows")
+        .env("GOARCH", go_arch)
         .arg("build")
         .arg("-o")
         .arg(&executable_path)
