@@ -1,0 +1,66 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: crates/mtunnel-core/vendor/mtunnel/go.mod
+          cache-dependency-path: crates/mtunnel-core/vendor/mtunnel/go.sum
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc, aarch64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+
+      # A tag like v2.1.0 becomes package version 2.1.0.0; other tags use Cargo.toml's version.
+      - name: Resolve package version
+        id: version
+        shell: pwsh
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $tag = $env:TAG
+          $version = if ($tag -match '^v?(\d+\.\d+\.\d+)$') { "$($Matches[1]).0" } else { "" }
+          "value=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Build MSIX packages
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          $arguments = @{ Architectures = @("x64", "x86", "arm64") }
+          if ($env:PACKAGE_VERSION) { $arguments.Version = $env:PACKAGE_VERSION }
+          ./packaging/build-msix.ps1 @arguments
+
+      - name: Zip unpacked builds
+        shell: pwsh
+        run: |
+          $bundle = Get-Item target/msix/*.msixbundle
+          $version = $bundle.BaseName -replace '^MTunnel_', ''
+          foreach ($stage in Get-ChildItem target/msix/stage -Directory) {
+            Compress-Archive -Path "$($stage.FullName)/*" -DestinationPath "target/msix/MTunnel_${version}_$($stage.Name).zip"
+          }
+
+      - name: Upload release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $assets = Get-ChildItem target/msix -File |
+            Where-Object Extension -in ".msixbundle", ".msixupload", ".zip"
+          gh release upload $env:TAG $assets.FullName --clobber
