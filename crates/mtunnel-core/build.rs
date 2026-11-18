@@ -29,9 +29,12 @@ fn main() {
 
     assert!(status.success(), "go build failed");
 
+    // OUT_DIR's depth varies between Cargo versions, so locate the profile output directory
+    // (target/<profile> or target/<triple>/<profile>) by name instead of by depth.
+    let profile = env::var("PROFILE").unwrap();
     let artifact_dir = out_dir
         .ancestors()
-        .nth(3)
+        .find(|dir| dir.file_name().is_some_and(|name| name == profile.as_str()))
         .expect("failed to determine artifact directory");
 
     fs::copy(&executable_path, artifact_dir.join("tunnel.exe")).expect("failed to copy tunnel.exe");
