@@ -69,7 +69,7 @@ impl Component for LogWindow {
         match message {
             Message::Changed(revision) => {
                 if !self.tunnel.snapshot().log_viewer_open {
-                    let _ = context.window().request_close();
+                    let _ = context.close_window();
                     return;
                 }
                 self.pull();
@@ -92,7 +92,7 @@ impl Component for LogWindow {
         context.window_title("MTunnel Log");
         context.window_visuals(
             WindowVisuals::new()
-                .backdrop(WindowBackdrop::Mica)
+                .backdrop(SystemBackdrop::Mica)
                 .client_size(720.0, 520.0),
         );
 
@@ -123,10 +123,11 @@ impl Component for LogWindow {
             move |index| entry(&visible[index], show_raw),
         );
 
-        let mut toolbar = vec![
+        let mut toolbar: Vec<View> = vec![
             Button::new()
                 .on_click(context.message(Message::Clear))
-                .content(shell::icon_text(shell::GLYPH_DELETE, "Clear")),
+                .content(shell::icon_text(shell::GLYPH_DELETE, "Clear"))
+                .into(),
             ComboBox::new()
                 .min_width(140.0)
                 .items_source(LEVELS.iter().map(|(name, _)| *name))
@@ -137,20 +138,25 @@ impl Component for LogWindow {
         toolbar.extend(CHANNELS.map(|channel| {
             CheckBox::new()
                 .is_checked(!self.hidden_channels.contains(&channel))
-                .on_is_checked_changed(
-                    context.callback(move |visible| Message::Channel(channel, visible)),
-                )
+                .on_is_checked_changed(context.callback(move |visible: Option<bool>| {
+                    Message::Channel(channel, visible == Some(true))
+                }))
                 .content(channel.name())
+                .into()
         }));
         toolbar.push(
             CheckBox::new()
                 .is_checked(self.show_raw)
-                .on_is_checked_changed(context.callback(Message::ShowRaw))
-                .content("Show raw"),
+                .on_is_checked_changed(
+                    context.callback(|show: Option<bool>| Message::ShowRaw(show == Some(true))),
+                )
+                .content("Show raw")
+                .into(),
         );
 
         shell::frame(
             "MTunnel Log",
+            Icon::font(shell::GLYPH_LOG),
             Grid::new()
                 .rows([GridLength::Auto, GridLength::STAR])
                 .row_spacing(8.0)
@@ -163,7 +169,12 @@ impl Component for LogWindow {
                             StackPanel::new()
                                 .orientation(Orientation::Horizontal)
                                 .spacing(8.0)
-                                .keyed_children(toolbar.into_iter().enumerate()),
+                                .keyed_children(
+                                    toolbar
+                                        .into_iter()
+                                        .enumerate()
+                                        .map(|(index, view)| keyed(index, view)),
+                                ),
                         ),
                     ScrollViewer::new()
                         .grid_row(1)
@@ -202,27 +213,30 @@ fn entry(line: &LogLine, show_raw: bool) -> View {
         Level::Debug | Level::Info => header.opacity(shell::SECONDARY_OPACITY),
     };
 
-    let detail = match (&line.detail, show_raw) {
-        (Some(detail), false) => shell::secondary(detail.as_str())
-            .font_size(11.0)
+    let mut children: Vec<View> = vec![
+        header.into(),
+        TextBlock::new()
+            .text(if show_raw {
+                line.raw.as_str()
+            } else {
+                line.text.as_str()
+            })
             .text_wrapping(TextWrapping::Wrap)
             .is_text_selection_enabled(true)
             .into(),
-        _ => View::empty(),
-    };
-
-    Border::new().padding(8.0).content(
-        StackPanel::new().spacing(4.0).children((
-            header,
-            TextBlock::new()
-                .text(if show_raw {
-                    line.raw.as_str()
-                } else {
-                    line.text.as_str()
-                })
+    ];
+    if let (Some(detail), false) = (&line.detail, show_raw) {
+        children.push(
+            shell::secondary(detail)
+                .font_size(11.0)
                 .text_wrapping(TextWrapping::Wrap)
-                .is_text_selection_enabled(true),
-            detail,
-        )),
-    )
+                .is_text_selection_enabled(true)
+                .into(),
+        );
+    }
+
+    Border::new()
+        .padding(8.0)
+        .content(StackPanel::new().spacing(4.0).children(children))
+        .into()
 }

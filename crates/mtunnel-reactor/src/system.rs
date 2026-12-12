@@ -64,7 +64,8 @@ pub fn copy_text(text: &str) -> io::Result<()> {
 
 /// Removes the maximize button and resize border from this thread's window titled `title`.
 ///
-/// Reactor 0.100.0 exposes no presenter settings, so the native style is changed directly.
+/// Reactor 0.101.0 can turn off the presenter's maximize but not its resizing, so the native
+/// style is changed directly.
 pub fn lock_window_size(title: &str) -> bool {
     struct Search {
         title: Vec<u16>,

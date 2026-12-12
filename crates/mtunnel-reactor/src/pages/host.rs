@@ -8,10 +8,11 @@ use crate::{
 
 pub fn view(snapshot: &Snapshot, context: &ViewContext<Application>) -> View {
     let token = snapshot.token.as_str();
+    let token_card_shown = snapshot.sessions.is_empty() && !token.is_empty();
 
     // The token is a bearer credential, so it leaves the screen once a client has joined; the
-    // copy button in the control bar keeps it reachable.
-    let header = if snapshot.sessions.is_empty() {
+    // control bar's copy button then keeps it reachable.
+    let header: View = if snapshot.sessions.is_empty() {
         let token_view = if token.is_empty() {
             StackPanel::new()
                 .orientation(Orientation::Horizontal)
@@ -20,55 +21,52 @@ pub fn view(snapshot: &Snapshot, context: &ViewContext<Application>) -> View {
                     ProgressRing::new().is_active(true).width(20.0).height(20.0),
                     TextBlock::new().text("Generating token…"),
                 ))
+                .into()
         } else {
-            pages::card(
-                Grid::new()
-                    .column_spacing(12.0)
-                    .columns([GridLength::STAR, GridLength::Auto])
-                    .children((
-                        TextBlock::new()
-                            .text(token)
-                            .font_size(12.0)
-                            .text_wrapping(TextWrapping::Wrap)
-                            .is_text_selection_enabled(true),
-                        Border::new().grid_column(1).content(shell::copy_button(
-                            token,
-                            context.message(Message::Copy(token.to_owned())),
-                        )),
-                    )),
+            pages::copy_card(
+                TextBlock::new()
+                    .text(token)
+                    .is_text_selection_enabled(true)
+                    .text_wrapping(TextWrapping::Wrap),
+                token,
+                context,
             )
         };
-        StackPanel::new().spacing(8.0).children((
-            shell::heading("Token"),
-            token_view,
-            shell::secondary("No clients yet"),
-        ))
+        StackPanel::new()
+            .spacing(8.0)
+            .children((
+                shell::heading("Token"),
+                token_view,
+                shell::secondary("No clients yet"),
+            ))
+            .into()
     } else {
         shell::heading("Clients").into()
     };
 
-    let clients = if snapshot.sessions.is_empty() {
-        View::empty()
-    } else {
-        ListView::new()
-            .selection_mode(ListViewSelectionMode::None)
-            .collection_slot(
-                ListViewSlot::Items,
-                snapshot.sessions.iter().map(|session| {
-                    KeyedView::new(session.id.clone(), client_row(session, context))
-                }),
-            )
-    };
+    let mut clients = Border::new().grid_row(1).padding(8.0);
+    if !snapshot.sessions.is_empty() {
+        clients = clients.content(
+            ListView::new()
+                .selection_mode(ListViewSelectionMode::None)
+                .items(snapshot.sessions.iter().map(|session| {
+                    DataItem::new(session.id.clone(), session.id.as_str())
+                        .content(client_row(session, context))
+                })),
+        );
+    }
 
     Grid::new()
         .rows([GridLength::Auto, GridLength::STAR, GridLength::Auto])
         .children((
             Border::new().padding(16.0).content(header),
-            Border::new().grid_row(1).padding(8.0).content(clients),
-            Border::new()
-                .grid_row(2)
-                .content(pages::control_bar(token, context)),
+            clients,
+            Border::new().grid_row(2).content(pages::control_bar(
+                (!token_card_shown).then_some(token),
+                context,
+            )),
         ))
+        .into()
 }
 
 fn client_row(session: &Session, context: &ViewContext<Application>) -> View {
@@ -80,22 +78,26 @@ fn client_row(session: &Session, context: &ViewContext<Application>) -> View {
         other => other,
     };
 
-    StackPanel::new().spacing(8.0).margin(8.0).children((
-        TextBlock::new()
-            .text(session.id.as_str())
-            .font_size(16.0)
+    StackPanel::new()
+        .spacing(8.0)
+        .margin(8.0)
+        .children((
+            TextBlock::new()
+                .text(session.id.as_str())
+                .font_size(16.0)
+                .text_wrapping(TextWrapping::Wrap)
+                .is_text_selection_enabled(true),
+            shell::tier_badge(tier, badge),
+            shell::secondary(format!(
+                "From {}",
+                session.addr.as_deref().unwrap_or("unknown")
+            ))
             .text_wrapping(TextWrapping::Wrap)
             .is_text_selection_enabled(true),
-        shell::tier_badge(tier, badge),
-        shell::secondary(format!(
-            "From {}",
-            session.addr.as_deref().unwrap_or("unknown")
+            Button::new()
+                .horizontal_alignment(HorizontalAlignment::Stretch)
+                .on_click(context.message(Message::Disconnect(session.id.clone())))
+                .content(shell::icon_text(shell::GLYPH_CANCEL, "Disconnect")),
         ))
-        .text_wrapping(TextWrapping::Wrap)
-        .is_text_selection_enabled(true),
-        Button::new()
-            .horizontal_alignment(HorizontalAlignment::Stretch)
-            .on_click(context.message(Message::Disconnect(session.id.clone())))
-            .content(shell::icon_text(shell::GLYPH_CANCEL, "Disconnect")),
-    ))
+        .into()
 }

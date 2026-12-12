@@ -1,10 +1,7 @@
 use mtunnel_core::{status::Phase, tunnel::Snapshot};
 use windows_reactor::*;
 
-use crate::{
-    app::{Application, Message},
-    pages, shell,
-};
+use crate::{app::Application, pages, shell};
 
 pub fn view(snapshot: &Snapshot, context: &ViewContext<Application>) -> View {
     let status = &snapshot.status;
@@ -45,21 +42,16 @@ pub fn view(snapshot: &Snapshot, context: &ViewContext<Application>) -> View {
                 .message(status.fallback_reason().unwrap_or_default())
                 .is_closable(false)
                 .is_open(status.is_on_floor()),
-            pages::card(
-                Grid::new()
-                    .column_spacing(12.0)
-                    .columns([GridLength::STAR, GridLength::Auto])
-                    .children((
-                        TextBlock::new()
-                            .text(address.as_str())
-                            .font_size(32.0)
-                            .text_wrapping(TextWrapping::Wrap)
-                            .is_text_selection_enabled(true),
-                        Border::new().grid_column(1).content(shell::copy_button(
-                            &address,
-                            context.message(Message::Copy(address.clone())),
-                        )),
-                    )),
+            pages::copy_card(
+                TextBlock::new()
+                    .text(address.as_str())
+                    .font_family(shell::MONOSPACE)
+                    .font_size(32.0)
+                    .text_alignment(TextAlignment::Center)
+                    .text_wrapping(TextWrapping::Wrap)
+                    .is_text_selection_enabled(true),
+                &address,
+                context,
             ),
             shell::secondary("Reachable from this machine only."),
         )),
@@ -69,8 +61,10 @@ pub fn view(snapshot: &Snapshot, context: &ViewContext<Application>) -> View {
         .rows([GridLength::STAR, GridLength::Auto])
         .children((
             Border::new().padding(16.0).content(body),
-            Border::new()
-                .grid_row(1)
-                .content(pages::control_bar(&address, context)),
+            Border::new().grid_row(1).content(pages::control_bar(
+                session.is_none().then_some(address.as_str()),
+                context,
+            )),
         ))
+        .into()
 }

@@ -59,7 +59,7 @@ impl Component for Application {
                 }
                 if !open {
                     self.tunnel.set_log_viewer_open(false);
-                } else if context.open_window(View::component::<LogWindow>(self.tunnel.clone())) {
+                } else if context.open_window::<LogWindow>(self.tunnel.clone()) {
                     self.tunnel.set_log_viewer_open(true);
                 }
             }
@@ -131,11 +131,17 @@ impl Component for Application {
 
         shell::frame(
             "MTunnel",
+            Icon::image_data(EncodedImage::from_static(include_bytes!(
+                "../../../packaging/Assets/StoreLogo.scale-200.png"
+            ))),
             Grid::new()
                 .rows([GridLength::Auto, GridLength::STAR])
                 .children((
                     error,
-                    Grid::new().grid_row(1).children((page, force_terminate)),
+                    Grid::new()
+                        .grid_row(1)
+                        .children((page,))
+                        .content_dialog(force_terminate),
                 )),
         )
     }
