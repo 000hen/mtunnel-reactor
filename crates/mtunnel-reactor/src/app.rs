@@ -59,7 +59,7 @@ impl Component for Application {
                 }
                 if !open {
                     self.tunnel.set_log_viewer_open(false);
-                } else if context.open_window(View::component::<LogWindow>(self.tunnel.clone())) {
+                } else if context.open_window::<LogWindow>(self.tunnel.clone()) {
                     self.tunnel.set_log_viewer_open(true);
                 }
             }
@@ -135,7 +135,10 @@ impl Component for Application {
                 .rows([GridLength::Auto, GridLength::STAR])
                 .children((
                     error,
-                    Grid::new().grid_row(1).children((page, force_terminate)),
+                    Grid::new()
+                        .grid_row(1)
+                        .children((page,))
+                        .content_dialog(force_terminate),
                 )),
         )
     }

@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use mtunnel_core::{
     config::{
         self, CONNECTION_MODES, Choice, DHT_MODES, MAX_DIRECT_TIMEOUT_SECONDS,
@@ -129,7 +131,7 @@ impl Component for ConnectPage {
                 }
             }
             Message::LogViewer(open) => {
-                let _ = self.input.on_log_viewer.call(open);
+                self.input.on_log_viewer.call(open);
             }
             Message::DismissError => self.error = None,
         }
@@ -151,12 +153,16 @@ impl Component for ConnectPage {
                     TextBox::new()
                         .text(self.token.as_str())
                         .placeholder_text("Enter token here")
-                        .on_text_changed(context.callback(Message::Token)),
+                        .on_text_changed(
+                            context.callback(|text: Rc<str>| Message::Token(text.to_string())),
+                        ),
                     TextBox::new()
                         .grid_column(1)
                         .text(self.port.as_str())
                         .placeholder_text("Port")
-                        .on_text_changed(context.callback(Message::Port)),
+                        .on_text_changed(
+                            context.callback(|text: Rc<str>| Message::Port(text.to_string())),
+                        ),
                 )),
             Button::new()
                 .horizontal_alignment(HorizontalAlignment::Stretch)
@@ -166,7 +172,8 @@ impl Component for ConnectPage {
             Border::new()
                 .height(1.0)
                 .margin(4.0)
-                .background(ThemeBrush::CardStroke),
+                .background(ThemeBrush::PrimaryText)
+                .opacity(0.2),
             Button::new()
                 .horizontal_alignment(HorizontalAlignment::Stretch)
                 .on_click(context.message(Message::OpenHost))
@@ -177,7 +184,9 @@ impl Component for ConnectPage {
                 .children((
                     CheckBox::new()
                         .is_checked(input.log_viewer_open)
-                        .on_is_checked_changed(context.callback(Message::LogViewer))
+                        .on_is_checked_changed(context.callback(|checked: Option<bool>| {
+                            Message::LogViewer(checked == Some(true))
+                        }))
                         .content("Enable logviewer"),
                     Border::new().grid_column(1).content(
                         Button::new()
@@ -192,15 +201,14 @@ impl Component for ConnectPage {
                 .message(self.error.clone().unwrap_or_default())
                 .is_open(self.error.is_some())
                 .on_closed(context.message(Message::DismissError)),
-            self.host_dialog(context),
-            self.settings_dialog(context),
         ));
 
         Border::new()
             .padding(24.0)
             .horizontal_alignment(HorizontalAlignment::Stretch)
             .vertical_alignment(VerticalAlignment::Center)
-            .content(form)
+            .content(form.content_dialog(self.host_dialog(context)))
+            .content_dialog(self.settings_dialog(context))
     }
 }
 
@@ -209,7 +217,7 @@ impl ConnectPage {
         self.error = result.err().map(|error| error.to_string());
     }
 
-    fn host_dialog(&self, context: &ViewContext<Self>) -> View {
+    fn host_dialog(&self, context: &ViewContext<Self>) -> ContentDialog {
         let port_valid = self.host_port.parse::<u16>().is_ok_and(|port| port != 0);
 
         ContentDialog::new()
@@ -224,27 +232,37 @@ impl ConnectPage {
                     TextBox::new()
                         .text(self.host_port.as_str())
                         .placeholder_text("1–65535")
-                        .on_text_changed(context.callback(Message::HostPort))
-                        .slot(TextBoxSlot::Header, "Port"),
+                        .on_text_changed(
+                            context.callback(|text: Rc<str>| Message::HostPort(text.to_string())),
+                        )
+                        .header("Port"),
                     ComboBox::new()
                         .horizontal_alignment(HorizontalAlignment::Stretch)
                         .items_source(config::NETWORKS.iter().copied())
                         .selected_index(self.host_network)
                         .on_selection_changed(context.callback(Message::HostNetwork))
-                        .slot(ComboBoxSlot::Header, "Protocol"),
+                        .header("Protocol"),
                 )),
             )
     }
 
-    fn settings_dialog(&self, context: &ViewContext<Self>) -> View {
+    fn settings_dialog(&self, context: &ViewContext<Self>) -> ContentDialog {
         let preset = self.settings.preset;
         let preset_index = Preset::ALL.iter().position(|p| *p == preset).unwrap_or(0);
 
-        let custom = if preset == Preset::Custom {
-            self.custom_settings(context)
-        } else {
-            View::empty()
-        };
+        let mut children: Vec<View> = vec![
+            ComboBox::new()
+                .horizontal_alignment(HorizontalAlignment::Stretch)
+                .items_source(Preset::ALL.iter().map(|preset| preset.name()))
+                .selected_index(preset_index)
+                .on_selection_changed(edit(context, Edit::Preset))
+                .header("Preset")
+                .into(),
+            shell::secondary(preset.summary()).into(),
+        ];
+        if preset == Preset::Custom {
+            children.push(self.custom_settings(context));
+        }
 
         ContentDialog::new()
             .title("Connection settings")
@@ -252,18 +270,9 @@ impl ConnectPage {
             .is_open(self.settings_open)
             .on_closed(context.callback(|_| Message::CloseSettings))
             .content(
-                ScrollViewer::new().max_height(420.0).content(
-                    StackPanel::new().spacing(8.0).children((
-                        ComboBox::new()
-                            .horizontal_alignment(HorizontalAlignment::Stretch)
-                            .items_source(Preset::ALL.iter().map(|preset| preset.name()))
-                            .selected_index(preset_index)
-                            .on_selection_changed(edit(context, Edit::Preset))
-                            .slot(ComboBoxSlot::Header, "Preset"),
-                        shell::secondary(preset.summary()),
-                        custom,
-                    )),
-                ),
+                ScrollViewer::new()
+                    .max_height(420.0)
+                    .content(StackPanel::new().spacing(8.0).children(children)),
             )
     }
 }
@@ -275,57 +284,52 @@ impl ConnectPage {
             number_box(header, value, maximum, edit(context, map))
         };
 
-        StackPanel::new().spacing(8.0).children((
-            choice_box(
-                "Tunnel type",
-                TUNNEL_MODES,
-                &configuration.tunnel_mode,
-                edit(context, Edit::TunnelMode),
-            ),
-            Expander::new()
-                .horizontal_alignment(HorizontalAlignment::Stretch)
-                .is_expanded(self.nat_expanded)
-                .on_is_expanded_changed(context.callback(Message::NatExpanded))
-                .slots([
-                    windows_reactor::SlotView::new(ExpanderSlot::Header, "NAT traversal"),
-                    windows_reactor::SlotView::new(
-                        ExpanderSlot::Content,
-                        StackPanel::new().spacing(8.0).children((
-                            seconds(
-                                "Hole punch attempts",
-                                configuration.punch_attempts,
-                                10.0,
-                                Edit::PunchAttempts,
-                            ),
-                            seconds(
-                                "Seconds per hole punch attempt",
-                                configuration.punch_timeout_seconds,
-                                120.0,
-                                Edit::PunchTimeout,
-                            ),
-                            seconds(
-                                "Seconds to collect addresses",
-                                configuration.punch_gather_timeout_seconds,
-                                60.0,
-                                Edit::PunchGatherTimeout,
-                            ),
-                            seconds(
-                                "Seconds to bring the tunnel up",
-                                configuration.handshake_timeout_seconds,
-                                f64::from(MAX_HANDSHAKE_TIMEOUT_SECONDS),
-                                Edit::HandshakeTimeout,
-                            ),
-                        )),
-                    ),
-                ]),
-            Expander::new()
-                .horizontal_alignment(HorizontalAlignment::Stretch)
-                .is_expanded(self.signalling_expanded)
-                .on_is_expanded_changed(context.callback(Message::SignallingExpanded))
-                .slots([
-                    windows_reactor::SlotView::new(ExpanderSlot::Header, "libp2p signalling"),
-                    windows_reactor::SlotView::new(
-                        ExpanderSlot::Content,
+        StackPanel::new()
+            .spacing(8.0)
+            .children((
+                choice_box(
+                    "Tunnel type",
+                    TUNNEL_MODES,
+                    &configuration.tunnel_mode,
+                    edit(context, Edit::TunnelMode),
+                ),
+                Expander::new()
+                    .horizontal_alignment(HorizontalAlignment::Stretch)
+                    .is_expanded(self.nat_expanded)
+                    .on_is_expanded_changed(context.callback(Message::NatExpanded))
+                    .header("NAT traversal")
+                    .content(StackPanel::new().spacing(8.0).children((
+                        seconds(
+                            "Hole punch attempts",
+                            configuration.punch_attempts,
+                            10.0,
+                            Edit::PunchAttempts,
+                        ),
+                        seconds(
+                            "Seconds per hole punch attempt",
+                            configuration.punch_timeout_seconds,
+                            120.0,
+                            Edit::PunchTimeout,
+                        ),
+                        seconds(
+                            "Seconds to collect addresses",
+                            configuration.punch_gather_timeout_seconds,
+                            60.0,
+                            Edit::PunchGatherTimeout,
+                        ),
+                        seconds(
+                            "Seconds to bring the tunnel up",
+                            configuration.handshake_timeout_seconds,
+                            f64::from(MAX_HANDSHAKE_TIMEOUT_SECONDS),
+                            Edit::HandshakeTimeout,
+                        ),
+                    ))),
+                Expander::new()
+                    .horizontal_alignment(HorizontalAlignment::Stretch)
+                    .is_expanded(self.signalling_expanded)
+                    .on_is_expanded_changed(context.callback(Message::SignallingExpanded))
+                    .header("libp2p signalling")
+                    .content(
                         StackPanel::new().spacing(8.0).children((
                             choice_box(
                                 "Connection policy",
@@ -354,16 +358,20 @@ impl ConnectPage {
                             TextBox::new()
                                 .text(configuration.relay_addresses.as_str())
                                 .placeholder_text("/…/p2p/<peer-id>, …")
-                                .on_text_changed(edit(context, Edit::Relays))
-                                .slot(TextBoxSlot::Header, "Dedicated relays (host only)"),
+                                .on_text_changed(edit(context, |text: Rc<str>| {
+                                    Edit::Relays(text.to_string())
+                                }))
+                                .header("Dedicated relays (host only)"),
                         )),
                     ),
-                ]),
-            CheckBox::new()
-                .is_checked(configuration.diagnostic)
-                .on_is_checked_changed(edit(context, Edit::Diagnostic))
-                .content("Diagnostic logging and live statistics"),
-        ))
+                CheckBox::new()
+                    .is_checked(configuration.diagnostic)
+                    .on_is_checked_changed(edit(context, |checked: Option<bool>| {
+                        Edit::Diagnostic(checked == Some(true))
+                    }))
+                    .content("Diagnostic logging and live statistics"),
+            ))
+            .into()
     }
 }
 
@@ -387,7 +395,8 @@ fn choice_box(
                 .unwrap_or(0),
         )
         .on_selection_changed(on_changed)
-        .slot(ComboBoxSlot::Header, header.to_owned())
+        .header(header)
+        .into()
 }
 
 fn number_box(header: &str, value: u32, maximum: f64, on_changed: Callback<Option<f64>>) -> View {
@@ -396,7 +405,8 @@ fn number_box(header: &str, value: u32, maximum: f64, on_changed: Callback<Optio
         .maximum(maximum)
         .value(f64::from(value))
         .on_value_changed(on_changed)
-        .slot(NumberBoxSlot::Header, header.to_owned())
+        .header(header)
+        .into()
 }
 
 fn apply_edit(settings: &mut Settings, edit: Edit) {
