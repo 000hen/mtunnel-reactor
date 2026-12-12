@@ -23,12 +23,10 @@ pub fn view(snapshot: &Snapshot, context: &ViewContext<Application>) -> View {
                 ))
                 .into()
         } else {
-            // A read-only TextBox, unlike TextBlock, wraps base64 at any character rather than
-            // only at `/` and `+`, and its selection copies the token unaltered.
             pages::copy_card(
-                TextBox::new()
+                TextBlock::new()
                     .text(token)
-                    .is_read_only(true)
+                    .is_text_selection_enabled(true)
                     .text_wrapping(TextWrapping::Wrap),
                 token,
                 context,
