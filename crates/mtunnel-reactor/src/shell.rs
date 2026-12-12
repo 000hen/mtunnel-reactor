@@ -6,6 +6,7 @@ use windows_reactor::*;
 pub const GLYPH_ADD: &str = "\u{E72D}";
 pub const GLYPH_CANCEL: &str = "\u{E711}";
 pub const MONOSPACE: &str = "Cascadia Mono, Consolas";
+pub const GLYPH_LOG: &str = "\u{E9A4}";
 pub const GLYPH_COPY: &str = "\u{E8C8}";
 pub const GLYPH_DELETE: &str = "\u{E74D}";
 pub const GLYPH_LINK: &str = "\u{E71B}";
@@ -22,6 +23,7 @@ pub const ERROR_COLOR: Color = Color::rgb(205, 92, 92);
 pub fn fixed_visuals(width: f64, height: f64) -> WindowVisuals {
     WindowVisuals::new()
         .backdrop(SystemBackdrop::Mica)
+        .maximizable(false)
         .client_size(width, height)
         .constraints(WindowConstraints {
             min_width: Some(width),
@@ -31,12 +33,13 @@ pub fn fixed_visuals(width: f64, height: f64) -> WindowVisuals {
         })
 }
 
-pub fn frame(title: &str, content: impl Into<View>) -> View {
+pub fn frame(title: &str, icon: Icon, content: impl Into<View>) -> View {
     Grid::new()
         .rows([GridLength::Auto, GridLength::STAR])
         .children((
             TitleBar::new()
                 .title(title)
+                .icon(icon)
                 .preferred_height(WindowTitleBarHeight::Standard),
             Border::new().grid_row(1).content(content),
         ))

@@ -131,6 +131,9 @@ impl Component for Application {
 
         shell::frame(
             "MTunnel",
+            Icon::image_data(EncodedImage::from_static(include_bytes!(
+                "../../../packaging/Assets/StoreLogo.scale-200.png"
+            ))),
             Grid::new()
                 .rows([GridLength::Auto, GridLength::STAR])
                 .children((

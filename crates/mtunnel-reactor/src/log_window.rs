@@ -156,6 +156,7 @@ impl Component for LogWindow {
 
         shell::frame(
             "MTunnel Log",
+            Icon::font(shell::GLYPH_LOG),
             Grid::new()
                 .rows([GridLength::Auto, GridLength::STAR])
                 .row_spacing(8.0)
