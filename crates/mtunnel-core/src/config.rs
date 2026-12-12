@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub const MAX_PUNCH_ATTEMPTS: u32 = 255;
+pub const MAX_DIRECT_TIMEOUT_SECONDS: u32 = 25;
+pub const MAX_HANDSHAKE_TIMEOUT_SECONDS: u32 = 60;
 
 const DEFAULT_PUNCH_ATTEMPTS: u32 = 2;
 const DEFAULT_PUNCH_TIMEOUT_SECONDS: u32 = 8;
@@ -22,12 +24,8 @@ pub const TUNNEL_MODES: &[Choice] = &[
         label: "Automatic (recommended)",
     },
     Choice {
-        tag: "wireguard",
-        label: "WireGuard only",
-    },
-    Choice {
-        tag: "quic",
-        label: "QUIC only",
+        tag: "punch",
+        label: "Direct path only",
     },
     Choice {
         tag: "libp2p",
@@ -63,10 +61,6 @@ pub const TRANSPORTS: &[Choice] = &[
         tag: "tcp",
         label: "TCP",
     },
-    Choice {
-        tag: "webrtc",
-        label: "WebRTC Direct",
-    },
 ];
 
 pub const DHT_MODES: &[Choice] = &[
@@ -88,9 +82,9 @@ pub const NETWORKS: &[&str] = &["tcp", "udp"];
 
 /// The backend's command line, as data.
 ///
-/// `tunnel_mode` selects the data-plane tier that carries forwarded bytes. The connection mode,
-/// transport, DHT mode, and direct timeout only govern the libp2p signalling channel, which is
-/// also the floor the tier cascade lands on.
+/// `tunnel_mode` selects the path that carries each session's QUIC packets: the punched UDP path,
+/// the libp2p floor, or the punched path falling back to the floor. The connection mode,
+/// transport, DHT mode, and direct timeout only govern libp2p, which also carries the floor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TunnelConfiguration {
@@ -127,6 +121,8 @@ pub enum ConfigurationError {
     NotPositive(&'static str),
     #[error("Punch attempts must be between 1 and {MAX_PUNCH_ATTEMPTS}.")]
     PunchAttempts,
+    #[error("{0} must be at most {1} seconds.")]
+    TooLong(&'static str, u32),
 }
 
 impl TunnelConfiguration {
@@ -239,6 +235,22 @@ impl TunnelConfiguration {
                 return Err(ConfigurationError::NotPositive(name));
             }
         }
+        for (value, maximum, name) in [
+            (
+                self.direct_timeout_seconds,
+                MAX_DIRECT_TIMEOUT_SECONDS,
+                "Direct timeout",
+            ),
+            (
+                self.handshake_timeout_seconds,
+                MAX_HANDSHAKE_TIMEOUT_SECONDS,
+                "Handshake timeout",
+            ),
+        ] {
+            if value > maximum {
+                return Err(ConfigurationError::TooLong(name, maximum));
+            }
+        }
         Ok(())
     }
 }
@@ -250,17 +262,15 @@ pub enum Preset {
     Gaming,
     LowLatency,
     Relay,
-    Compatibility,
     Custom,
 }
 
 impl Preset {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::Stable,
         Self::Gaming,
         Self::LowLatency,
         Self::Relay,
-        Self::Compatibility,
         Self::Custom,
     ];
 
@@ -270,18 +280,16 @@ impl Preset {
             Self::Gaming => "Gaming",
             Self::LowLatency => "Low latency",
             Self::Relay => "Relay",
-            Self::Compatibility => "Compatibility",
             Self::Custom => "Custom",
         }
     }
 
     pub fn summary(self) -> &'static str {
         match self {
-            Self::Stable => "WireGuard, then QUIC, then libp2p relay.",
-            Self::Gaming => "WireGuard only, more hole punch retries.",
+            Self::Stable => "Direct path, then libp2p relay.",
+            Self::Gaming => "Direct path only, more hole punch retries.",
             Self::LowLatency => "Like Stable, with a 5 s relay fallback.",
             Self::Relay => "libp2p relay only, no hole punch.",
-            Self::Compatibility => "QUIC only, for networks blocking WireGuard.",
             Self::Custom => "Every setting chosen manually.",
         }
     }
@@ -291,10 +299,9 @@ impl Preset {
     pub fn configuration(self) -> TunnelConfiguration {
         let (tunnel_mode, connection_mode, direct_timeout_seconds, punch_attempts) = match self {
             Self::Stable | Self::Custom => ("auto", "direct-first", 15, DEFAULT_PUNCH_ATTEMPTS),
-            Self::Gaming => ("wireguard", "direct-first", 15, 4),
+            Self::Gaming => ("punch", "direct-first", 15, 4),
             Self::LowLatency => ("auto", "direct-first", 5, 3),
             Self::Relay => ("libp2p", "relay-only", 15, 1),
-            Self::Compatibility => ("quic", "direct-first", 15, 3),
         };
 
         TunnelConfiguration {
@@ -398,7 +405,7 @@ mod tests {
         assert!(
             arguments
                 .windows(2)
-                .any(|w| w == ["--tunnel-mode", "wireguard"])
+                .any(|w| w == ["--tunnel-mode", "punch"])
         );
         assert!(arguments.windows(2).any(|w| w == ["--punch-attempts", "4"]));
         assert!(!arguments.iter().any(|a| a == "--relays"));
@@ -434,22 +441,42 @@ mod tests {
             Err(ConfigurationError::PunchAttempts)
         );
 
-        let mut bad = stable;
+        let mut bad = stable.clone();
         bad.handshake_timeout_seconds = 0;
         assert_eq!(
             bad.client_arguments("tok", 0),
             Err(ConfigurationError::NotPositive("Handshake timeout"))
+        );
+
+        let mut bad = stable.clone();
+        bad.direct_timeout_seconds = MAX_DIRECT_TIMEOUT_SECONDS + 1;
+        assert_eq!(
+            bad.client_arguments("tok", 0),
+            Err(ConfigurationError::TooLong(
+                "Direct timeout",
+                MAX_DIRECT_TIMEOUT_SECONDS
+            ))
+        );
+
+        let mut bad = stable;
+        bad.handshake_timeout_seconds = MAX_HANDSHAKE_TIMEOUT_SECONDS + 1;
+        assert_eq!(
+            bad.client_arguments("tok", 0),
+            Err(ConfigurationError::TooLong(
+                "Handshake timeout",
+                MAX_HANDSHAKE_TIMEOUT_SECONDS
+            ))
         );
     }
 
     #[test]
     fn settings_use_custom_values_only_for_custom_preset() {
         let mut settings = Settings::default();
-        settings.custom.tunnel_mode = "quic".to_owned();
+        settings.custom.tunnel_mode = "punch".to_owned();
         assert_eq!(settings.configuration().tunnel_mode, "auto");
 
         settings.preset = Preset::Custom;
-        assert_eq!(settings.configuration().tunnel_mode, "quic");
+        assert_eq!(settings.configuration().tunnel_mode, "punch");
     }
 
     #[test]

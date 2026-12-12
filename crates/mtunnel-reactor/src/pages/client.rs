@@ -62,7 +62,6 @@ pub fn view(snapshot: &Snapshot, context: &ViewContext<Application>) -> View {
                     )),
             ),
             shell::secondary("Reachable from this machine only."),
-            metrics(snapshot),
         )),
     };
 
@@ -73,19 +72,5 @@ pub fn view(snapshot: &Snapshot, context: &ViewContext<Application>) -> View {
             Border::new()
                 .grid_row(1)
                 .content(pages::control_bar(&address, context)),
-        ))
-}
-
-pub fn metrics(snapshot: &Snapshot) -> View {
-    let status = &snapshot.status;
-    if !status.has_live_metrics {
-        return View::empty();
-    }
-    StackPanel::new()
-        .orientation(Orientation::Horizontal)
-        .spacing(16.0)
-        .children((
-            TextBlock::new().text(status.throughput_text()),
-            shell::secondary(status.totals_text()),
         ))
 }

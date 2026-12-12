@@ -536,7 +536,7 @@ mod tests {
 
         state.handle_stdout(r#"{"action":"TOKEN","token":"t"}"#.to_owned());
         state.handle_stdout(
-            r#"{"action":"CONNECTED","session_id":"s1","addr":"/ip4/1.2.3.4","tier":"wireguard"}"#
+            r#"{"action":"CONNECTED","session_id":"s1","addr":"/ip4/1.2.3.4","tier":"punch"}"#
                 .to_owned(),
         );
         state.handle_stdout(r#"{"action":"CONNECTED","session_id":"s2"}"#.to_owned());
@@ -544,7 +544,7 @@ mod tests {
         state.handle_stdout("plain text".to_owned());
 
         assert_eq!(state.snapshot.token, "t");
-        assert_eq!(state.snapshot.status.tier, "wireguard");
+        assert_eq!(state.snapshot.status.tier, "punch");
         assert_eq!(state.snapshot.sessions.len(), 1);
         assert_eq!(state.snapshot.sessions[0].id, "s2");
 
@@ -553,7 +553,7 @@ mod tests {
             texts,
             [
                 "Connection token ready to share.",
-                "Session s1 connected over WireGuard from /ip4/1.2.3.4.",
+                "Session s1 connected over the direct path from /ip4/1.2.3.4.",
                 "Session s2 connected.",
                 "Session s1 disconnected.",
                 "plain text",

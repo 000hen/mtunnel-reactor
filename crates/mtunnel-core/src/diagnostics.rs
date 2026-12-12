@@ -60,7 +60,7 @@ impl Record {
 /// Parses one stderr line.
 ///
 /// Three shapes arrive: slog JSON (with `--diagnostic`), Go's default text handler
-/// (`2026/08/08 12:34:56 INFO tunnel_tier_selected tier=wireguard`), and anything else, which
+/// (`2026/08/08 12:34:56 INFO tunnel_tier_selected tier=punch`), and anything else, which
 /// passes through verbatim. The text shape matters because the tier and fallback records are
 /// emitted even with diagnostics off.
 pub fn parse(line: &str) -> Record {
@@ -297,10 +297,9 @@ pub fn describe(event: &str, attributes: &[(String, String)]) -> String {
             };
             let mut parts = vec![format!("{role} over {}", get("network").unwrap_or("tcp"))];
             if let Some(mode) = get("tunnel_mode") {
-                parts.push(if mode == "auto" {
-                    "automatic tunnel".to_owned()
-                } else {
-                    format!("{} tunnel", tier_name(Some(mode)))
+                parts.push(match mode {
+                    "auto" => "automatic tunnel".to_owned(),
+                    mode => format!("{} only", tier_name(Some(mode))),
                 });
             }
             if let Some(policy) = get("connection_mode") {
@@ -311,32 +310,12 @@ pub fn describe(event: &str, attributes: &[(String, String)]) -> String {
 
         "tunnel_tier_selected" => format!("Tunnel running over {}", tier_name(get("tier"))),
 
-        "tunnel_tier_negotiated" => {
-            let resolved = tier_name(get("resolved_tier"));
-            match get("shared_cascade") {
-                Some(shared) => format!("Negotiated {resolved} — both peers support {shared}"),
-                None => format!("Negotiated {resolved}"),
-            }
-        }
-
         "tunnel_tier_fallback" => with_error(format!(
-            "{} unavailable ({}{}) — trying the next option",
+            "Couldn't use {} ({}{}) — using the libp2p relay",
             tier_name(get("tier")),
-            humanise(get("outcome")).unwrap_or_default(),
+            humanise(get("outcome")).unwrap_or_else(|| "failed".to_owned()),
             elapsed("after"),
         )),
-
-        "tunnel_tier_attempt" => {
-            let verb = match get("outcome") {
-                Some("connected" | "serving") => "ready".to_owned(),
-                outcome => humanise(outcome).unwrap_or_default(),
-            };
-            with_error(format!(
-                "Tried {} — {verb}{}",
-                tier_name(get("tier")),
-                elapsed("in")
-            ))
-        }
 
         "tunnel_nat_punch" => {
             if get("outcome") == Some("connected") {
@@ -351,116 +330,11 @@ pub fn describe(event: &str, attributes: &[(String, String)]) -> String {
             }
         }
 
-        "tunnel_nat_probe" => with_error(format!(
-            "NAT hole punch skipped — {}",
-            humanise(get("outcome")).unwrap_or_else(|| "not attempted".to_owned())
-        )),
-
         "tunnel_punch_retry" => with_error(format!(
             "NAT hole punch attempt {} of {} failed, retrying",
             get("attempt").unwrap_or("?"),
             get("attempts").unwrap_or("?")
         )),
-
-        "tunnel_nat_gather" => {
-            let count = get("candidates").unwrap_or("0");
-            let partial = if get("outcome") == Some("partial") {
-                " (gathering timed out)"
-            } else {
-                ""
-            };
-            match get("candidate_types") {
-                Some(types) => format!("Found {count} network candidates — {types}{partial}"),
-                None => format!("Found {count} network candidates{partial}"),
-            }
-        }
-
-        "tunnel_nat_candidate" => with_error(
-            get("message")
-                .unwrap_or("Network candidate problem")
-                .to_owned(),
-        ),
-
-        "tunnel_nat_stun_server" => with_error(format!(
-            "Ignoring STUN server {}",
-            get("server").unwrap_or("(unnamed)")
-        )),
-
-        "tunnel_quic_ready" => format!(
-            "QUIC tunnel ready — {} mode, {}",
-            get("mode").unwrap_or("stream"),
-            get("version").unwrap_or("unknown version")
-        ),
-
-        "tunnel_substrate_abandoned" => with_error(format!(
-            "{} gave up its connection ({}) — falling back to the libp2p relay",
-            tier_name(get("tier")),
-            get("reason").unwrap_or("unresponsive")
-        )),
-
-        "tunnel_wireguard_flow_dropped" | "tunnel_quic_flow_dropped" => format!(
-            "Dropped connection {} — {}",
-            get("flow").unwrap_or("?"),
-            get("reason").unwrap_or("unknown reason")
-        ),
-
-        "tunnel_wireguard" => get("message").unwrap_or("WireGuard").to_owned(),
-
-        "tunnel_stream_path" => {
-            let action = match get("event") {
-                Some("opened") => "Opened a stream to the peer",
-                Some("accepted") => "Accepted a stream from the peer",
-                Some("negotiate-opened") => "Opened the negotiation stream",
-                _ => "Stream",
-            };
-            let path = if get("direct") == Some("true") {
-                "direct"
-            } else {
-                "via relay"
-            };
-            format!(
-                "{action} — {path}, {}",
-                get("transport").unwrap_or("unknown transport")
-            )
-        }
-
-        "tunnel_diagnostics" => {
-            let mut parts = vec![
-                format!(
-                    "↓ {}  ↑ {}",
-                    rate_text(number(get("receive_rate_bytes_per_sec"))),
-                    rate_text(number(get("send_rate_bytes_per_sec")))
-                ),
-                format!("{} peers", get("peers").unwrap_or("0")),
-            ];
-            if let Some(direct) = get("target_direct_connections") {
-                parts.push(format!(
-                    "{direct} direct, {} relayed",
-                    get("target_relay_connections").unwrap_or("0")
-                ));
-            }
-            if let Some(tier) = get("active_tunnel_tier") {
-                parts.push(format!("on {}", tier_name(Some(tier))));
-            }
-            parts.join(" · ")
-        }
-
-        "tunnel_copy_progress" => format!(
-            "Forwarded {} ({}), last read {} ago",
-            bytes_text(number(get("bytes"))),
-            get("direction").unwrap_or("?"),
-            get("since_last_read_ms")
-                .and_then(duration_text_raw)
-                .unwrap_or_else(|| "just now".to_owned())
-        ),
-
-        "tunnel_blocked_write" => format!(
-            "Send stalled for {} ({})",
-            get("duration_ms")
-                .and_then(duration_text_raw)
-                .unwrap_or_else(|| "a moment".to_owned()),
-            get("direction").unwrap_or("?")
-        ),
 
         _ => {
             let mut text = humanise(Some(event)).unwrap_or_else(|| event.to_owned());
@@ -474,8 +348,7 @@ pub fn describe(event: &str, attributes: &[(String, String)]) -> String {
 
 pub fn tier_name(tier: Option<&str>) -> String {
     match tier {
-        Some("wireguard") => "WireGuard".to_owned(),
-        Some("quic") => "QUIC".to_owned(),
+        Some("punch") => "the direct path".to_owned(),
         Some("libp2p") => "the libp2p relay".to_owned(),
         None | Some("") => "the tunnel".to_owned(),
         Some(other) => other.to_owned(),
@@ -483,7 +356,7 @@ pub fn tier_name(tier: Option<&str>) -> String {
 }
 
 /// Turns `tunnel_handshake_failed` or `handshake-failed` into prose.
-fn humanise(token: Option<&str>) -> Option<String> {
+pub(crate) fn humanise(token: Option<&str>) -> Option<String> {
     let token = token.filter(|token| !token.is_empty())?;
     let text = token
         .strip_prefix("tunnel_")
@@ -492,29 +365,6 @@ fn humanise(token: Option<&str>) -> Option<String> {
     let mut chars = text.chars();
     let first = chars.next()?;
     Some(first.to_uppercase().chain(chars).collect())
-}
-
-pub fn number(raw: Option<&str>) -> i64 {
-    raw.and_then(|raw| raw.parse().ok()).unwrap_or(0)
-}
-
-pub fn bytes_text(bytes: i64) -> String {
-    const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 || value >= 100.0 {
-        format!("{value:.0} {}", UNITS[unit])
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
-}
-
-pub fn rate_text(bytes_per_second: i64) -> String {
-    format!("{}/s", bytes_text(bytes_per_second))
 }
 
 pub fn duration_text(milliseconds: i64) -> String {
@@ -544,31 +394,31 @@ mod tests {
     #[test]
     fn parses_slog_json_with_flattened_attributes() {
         let record = parse(
-            r#"{"time":"2026-08-08T12:00:00Z","level":"WARN","msg":"tunnel_tier_fallback","tier":"wireguard","outcome":"handshake-timeout","duration_ms":6000,"extra":{"a":1},"list":[1,"x"]}"#,
+            r#"{"time":"2026-08-08T12:00:00Z","level":"WARN","msg":"tunnel_tier_fallback","tier":"punch","outcome":"handshake-failed","duration_ms":6000,"extra":{"a":1},"list":[1,"x"]}"#,
         );
 
         assert_eq!(record.level, Level::Warn);
         assert_eq!(record.event, "tunnel_tier_fallback");
         assert_eq!(
             record.text,
-            "WireGuard unavailable (Handshake timeout after 6.0 s) — trying the next option"
+            "Couldn't use the direct path (Handshake failed after 6.0 s) — using the libp2p relay"
         );
         assert_eq!(record.attribute("extra.a"), Some("1"));
         assert_eq!(record.attribute("list"), Some("1, x"));
         assert_eq!(
             record.detail().unwrap(),
-            "tier=wireguard  outcome=handshake-timeout  duration_ms=6000  extra.a=1  list=1, x"
+            "tier=punch  outcome=handshake-failed  duration_ms=6000  extra.a=1  list=1, x"
         );
     }
 
     #[test]
     fn parses_go_text_handler_lines() {
         let record = parse(
-            r#"2026/08/08 12:34:56 INFO tunnel_tier_selected tier=quic error="connection refused""#,
+            r#"2026/08/08 12:34:56 INFO tunnel_tier_selected tier=punch error="connection refused""#,
         );
 
         assert_eq!(record.level, Level::Info);
-        assert_eq!(record.text, "Tunnel running over QUIC");
+        assert_eq!(record.text, "Tunnel running over the direct path");
         assert_eq!(record.attribute("error"), Some("connection refused"));
     }
 
@@ -601,21 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn diagnostics_snapshot_is_summarised() {
-        let record = parse(
-            "INFO tunnel_diagnostics receive_rate_bytes_per_sec=2048 send_rate_bytes_per_sec=10 peers=2 target_direct_connections=1 target_relay_connections=0 active_tunnel_tier=libp2p",
-        );
-        assert_eq!(
-            record.text,
-            "↓ 2.0 kB/s  ↑ 10 B/s · 2 peers · 1 direct, 0 relayed · on the libp2p relay"
-        );
-    }
-
-    #[test]
-    fn formats_sizes_and_durations() {
-        assert_eq!(bytes_text(512), "512 B");
-        assert_eq!(bytes_text(1536), "1.5 kB");
-        assert_eq!(bytes_text(200 * 1024 * 1024), "200 MB");
+    fn formats_durations() {
         assert_eq!(duration_text(250), "250 ms");
         assert_eq!(duration_text(1500), "1.5 s");
         assert_eq!(duration_text(125_000), "2 min 5 s");
