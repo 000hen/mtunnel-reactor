@@ -58,10 +58,10 @@ mod tests {
 
     #[test]
     fn events_decode_from_backend_json() {
-        let event = decode(r#"{"action":"CONNECTED","session_id":"s","port":8080,"tier":"quic"}"#);
+        let event = decode(r#"{"action":"CONNECTED","session_id":"s","port":8080,"tier":"punch"}"#);
         assert!(matches!(
             event,
-            Ok(Event::Connected { port: Some(8080), tier: Some(ref tier), .. }) if tier == "quic"
+            Ok(Event::Connected { port: Some(8080), tier: Some(ref tier), .. }) if tier == "punch"
         ));
         assert!(decode(r#"{"action":"BOGUS"}"#).is_err());
         assert!(decode("not json").is_err());

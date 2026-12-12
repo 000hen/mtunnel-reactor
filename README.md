@@ -15,9 +15,8 @@ connection presets, and Microsoft Store identity.
 ## Features
 
 - Connect with a token, or create a host for a TCP/UDP port
-- Tunnel type negotiation (WireGuard → QUIC → libp2p relay) with tier and fallback reporting
-- Connection presets (Stable, Gaming, Low latency, Relay, Compatibility, Custom)
-- Live throughput when diagnostic logging is on
+- Session path negotiation (punched direct path → libp2p relay) with path and fallback reporting
+- Connection presets (Stable, Gaming, Low latency, Relay, Custom)
 - Log viewer with level, channel, and raw filters
 
 ## Requirements

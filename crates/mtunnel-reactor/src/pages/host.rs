@@ -3,8 +3,7 @@ use windows_reactor::*;
 
 use crate::{
     app::{Application, Message},
-    pages::{self, client::metrics},
-    shell,
+    pages, shell,
 };
 
 pub fn view(snapshot: &Snapshot, context: &ViewContext<Application>) -> View {
@@ -42,13 +41,10 @@ pub fn view(snapshot: &Snapshot, context: &ViewContext<Application>) -> View {
         StackPanel::new().spacing(8.0).children((
             shell::heading("Token"),
             token_view,
-            metrics(snapshot),
             shell::secondary("No clients yet"),
         ))
     } else {
-        StackPanel::new()
-            .spacing(8.0)
-            .children((shell::heading("Clients"), metrics(snapshot)))
+        shell::heading("Clients").into()
     };
 
     let clients = if snapshot.sessions.is_empty() {
@@ -78,8 +74,7 @@ pub fn view(snapshot: &Snapshot, context: &ViewContext<Application>) -> View {
 fn client_row(session: &Session, context: &ViewContext<Application>) -> View {
     let tier = session.tier.as_deref().unwrap_or_default();
     let badge = match tier {
-        "wireguard" => "WireGuard · direct",
-        "quic" => "QUIC · direct",
+        "punch" => "Direct path",
         "libp2p" => "libp2p relay",
         "" => "Unknown",
         other => other,

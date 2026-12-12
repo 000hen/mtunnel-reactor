@@ -1,7 +1,8 @@
 use mtunnel_core::{
     config::{
-        self, CONNECTION_MODES, Choice, DHT_MODES, MAX_PUNCH_ATTEMPTS, Preset, Settings,
-        TRANSPORTS, TUNNEL_MODES,
+        self, CONNECTION_MODES, Choice, DHT_MODES, MAX_DIRECT_TIMEOUT_SECONDS,
+        MAX_HANDSHAKE_TIMEOUT_SECONDS, MAX_PUNCH_ATTEMPTS, Preset, Settings, TRANSPORTS,
+        TUNNEL_MODES,
     },
     tunnel::{StartError, Tunnel},
 };
@@ -311,7 +312,7 @@ impl ConnectPage {
                             seconds(
                                 "Seconds to bring the tunnel up",
                                 configuration.handshake_timeout_seconds,
-                                120.0,
+                                f64::from(MAX_HANDSHAKE_TIMEOUT_SECONDS),
                                 Edit::HandshakeTimeout,
                             ),
                         )),
@@ -347,7 +348,7 @@ impl ConnectPage {
                             seconds(
                                 "Seconds before relay fallback",
                                 configuration.direct_timeout_seconds,
-                                120.0,
+                                f64::from(MAX_DIRECT_TIMEOUT_SECONDS),
                                 Edit::DirectTimeout,
                             ),
                             TextBox::new()
@@ -427,8 +428,12 @@ fn apply_edit(settings: &mut Settings, edit: Edit) {
         Edit::PunchGatherTimeout(value) => {
             custom.punch_gather_timeout_seconds = whole(value, u32::MAX)
         }
-        Edit::HandshakeTimeout(value) => custom.handshake_timeout_seconds = whole(value, u32::MAX),
-        Edit::DirectTimeout(value) => custom.direct_timeout_seconds = whole(value, u32::MAX),
+        Edit::HandshakeTimeout(value) => {
+            custom.handshake_timeout_seconds = whole(value, MAX_HANDSHAKE_TIMEOUT_SECONDS)
+        }
+        Edit::DirectTimeout(value) => {
+            custom.direct_timeout_seconds = whole(value, MAX_DIRECT_TIMEOUT_SECONDS)
+        }
         Edit::Relays(text) => custom.relay_addresses = text,
         Edit::Diagnostic(enabled) => custom.diagnostic = enabled,
     }
@@ -461,7 +466,7 @@ mod tests {
     #[test]
     fn edits_update_custom_configuration() {
         let mut settings = Settings::default();
-        apply_edit(&mut settings, Edit::Preset(Some(5)));
+        apply_edit(&mut settings, Edit::Preset(Some(4)));
         apply_edit(&mut settings, Edit::Transport(Some(2)));
         apply_edit(&mut settings, Edit::PunchAttempts(None));
         apply_edit(&mut settings, Edit::HandshakeTimeout(Some(30.7)));

@@ -62,10 +62,10 @@ pub fn secondary(text: impl Into<String>) -> TextBlock {
         .opacity(SECONDARY_OPACITY)
 }
 
-/// Green for a tier riding a punched socket, amber for the relay floor.
+/// Green for the punched path, amber for the relay floor.
 pub fn tier_color(tier: &str) -> Color {
     match tier {
-        "wireguard" | "quic" => DIRECT_COLOR,
+        "punch" => DIRECT_COLOR,
         "libp2p" => RELAY_COLOR,
         _ => UNKNOWN_COLOR,
     }
